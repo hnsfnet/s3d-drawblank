@@ -1,5 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 import type { Template, Shape, Viewport } from './types';
+import { RenderingEngine } from './engine/RenderingEngine';
 
 const defaultViewport: Viewport = { offsetX: 50, offsetY: 50, scale: 1 };
 
@@ -68,101 +69,7 @@ const makeCircle = (x: number, y: number, w: number, h: number, fill: string, st
 });
 
 const generateThumbnail = (shapes: Shape[]): string => {
-  const canvas = document.createElement('canvas');
-  canvas.width = 320;
-  canvas.height = 200;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return '';
-
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, 320, 200);
-
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  shapes.forEach((s) => {
-    if (s.type === 'line') {
-      minX = Math.min(minX, s.startPoint.x, s.endPoint.x);
-      minY = Math.min(minY, s.startPoint.y, s.endPoint.y);
-      maxX = Math.max(maxX, s.startPoint.x, s.endPoint.x);
-      maxY = Math.max(maxY, s.startPoint.y, s.endPoint.y);
-    } else if (s.type === 'pen') {
-      s.points.forEach((p) => {
-        minX = Math.min(minX, p.x);
-        minY = Math.min(minY, p.y);
-        maxX = Math.max(maxX, p.x);
-        maxY = Math.max(maxY, p.y);
-      });
-    } else {
-      minX = Math.min(minX, s.x);
-      minY = Math.min(minY, s.y);
-      maxX = Math.max(maxX, s.x + s.width);
-      maxY = Math.max(maxY, s.y + s.height);
-    }
-  });
-
-  const padding = 20;
-  const contentW = maxX - minX || 1;
-  const contentH = maxY - minY || 1;
-  const scale = Math.min((320 - padding * 2) / contentW, (200 - padding * 2) / contentH, 1);
-  const offsetX = padding - minX * scale + (320 - padding * 2 - contentW * scale) / 2;
-  const offsetY = padding - minY * scale + (200 - padding * 2 - contentH * scale) / 2;
-
-  const viewport = { offsetX, offsetY, scale };
-
-  shapes.forEach((shape) => {
-    if (shape.hidden) return;
-    ctx.save();
-    ctx.globalAlpha = shape.opacity;
-    ctx.strokeStyle = shape.strokeColor;
-    ctx.fillStyle = shape.fillColor;
-    ctx.lineWidth = shape.strokeWidth * scale;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    switch (shape.type) {
-      case 'pen':
-        if (shape.points.length >= 2) {
-          ctx.beginPath();
-          ctx.moveTo(shape.points[0].x * scale + offsetX, shape.points[0].y * scale + offsetY);
-          for (let i = 1; i < shape.points.length; i++) {
-            ctx.lineTo(shape.points[i].x * scale + offsetX, shape.points[i].y * scale + offsetY);
-          }
-          ctx.stroke();
-        }
-        break;
-      case 'rectangle':
-        if (shape.fillColor !== 'transparent') {
-          ctx.fillRect(shape.x * scale + offsetX, shape.y * scale + offsetY, shape.width * scale, shape.height * scale);
-        }
-        ctx.strokeRect(shape.x * scale + offsetX, shape.y * scale + offsetY, shape.width * scale, shape.height * scale);
-        break;
-      case 'circle': {
-        const cx = (shape.x + shape.width / 2) * scale + offsetX;
-        const cy = (shape.y + shape.height / 2) * scale + offsetY;
-        const rx = Math.abs(shape.width / 2) * scale;
-        const ry = Math.abs(shape.height / 2) * scale;
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-        if (shape.fillColor !== 'transparent') ctx.fill();
-        ctx.stroke();
-        break;
-      }
-      case 'line':
-        ctx.beginPath();
-        ctx.moveTo(shape.startPoint.x * scale + offsetX, shape.startPoint.y * scale + offsetY);
-        ctx.lineTo(shape.endPoint.x * scale + offsetX, shape.endPoint.y * scale + offsetY);
-        ctx.stroke();
-        break;
-      case 'text':
-        ctx.font = `${shape.fontSize * scale}px sans-serif`;
-        ctx.textBaseline = 'top';
-        ctx.fillStyle = shape.strokeColor;
-        ctx.fillText(shape.text, shape.x * scale + offsetX, shape.y * scale + offsetY);
-        break;
-    }
-    ctx.restore();
-  });
-
-  return canvas.toDataURL('image/png');
+  return RenderingEngine.renderThumbnail(shapes, 320, 200, '#ffffff');
 };
 
 const createMindMap = (): Shape[] => {

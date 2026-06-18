@@ -15,13 +15,17 @@ export const PropertyPanel = () => {
     pushHistory();
   };
 
+  const inputCls =
+    'w-full px-3 py-2 text-sm border border-border rounded focus:outline-none focus:border-accent';
+  const labelCls = 'block text-xs text-text-secondary mb-1';
+
   if (!selectedShape) {
     return (
-      <div className="w-64 bg-white border-l border-gray-200 flex flex-col">
-        <div className="h-12 flex items-center px-4 border-b border-gray-200">
-          <span className="font-semibold text-gray-700">属性</span>
+      <div className="w-64 bg-surface border-l border-border flex flex-col text-text-primary">
+        <div className="h-12 flex items-center px-4 border-b border-border">
+          <span className="font-semibold text-text-primary">属性</span>
         </div>
-        <div className="flex-1 p-4 text-sm text-gray-400 text-center">
+        <div className="flex-1 p-4 text-sm text-text-secondary text-center">
           选择一个图形以查看属性
         </div>
       </div>
@@ -29,15 +33,15 @@ export const PropertyPanel = () => {
   }
 
   return (
-    <div className="w-64 bg-white border-l border-gray-200 flex flex-col">
-      <div className="h-12 flex items-center px-4 border-b border-gray-200">
-        <span className="font-semibold text-gray-700">属性</span>
+    <div className="w-64 bg-surface border-l border-border flex flex-col text-text-primary">
+      <div className="h-12 flex items-center px-4 border-b border-border">
+        <span className="font-semibold text-text-primary">属性</span>
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
         <div>
-          <label className="block text-xs text-gray-500 mb-1">类型</label>
-          <div className="text-sm text-gray-700 bg-gray-50 rounded px-3 py-2">
+          <label className={labelCls}>类型</label>
+          <div className="text-sm text-text-primary bg-surface-alt rounded px-3 py-2">
             {{
               pen: '画笔',
               rectangle: '矩形',
@@ -49,60 +53,60 @@ export const PropertyPanel = () => {
         </div>
 
         <div>
-          <label className="block text-xs text-gray-500 mb-1">名称</label>
+          <label className={labelCls}>名称</label>
           <input
             type="text"
             value={selectedShape.name}
             onChange={(e) => updateShape(selectedShape.id, { name: e.target.value })}
             onBlur={handleBlur}
-            className="w-full px-3 py-2 text-sm border border-gray-200 rounded focus:outline-none focus:border-blue-400"
+            className={inputCls}
           />
         </div>
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs text-gray-500 mb-1">X</label>
+            <label className={labelCls}>X</label>
             <input
               type="number"
               value={Math.round(selectedShape.x)}
               onChange={(e) => handleNumberChange('x', Number(e.target.value))}
               onBlur={handleBlur}
-              className="w-full px-3 py-2 text-sm border border-gray-200 rounded focus:outline-none focus:border-blue-400"
+              className={inputCls}
             />
           </div>
           <div>
-            <label className="block text-xs text-gray-500 mb-1">Y</label>
+            <label className={labelCls}>Y</label>
             <input
               type="number"
               value={Math.round(selectedShape.y)}
               onChange={(e) => handleNumberChange('y', Number(e.target.value))}
               onBlur={handleBlur}
-              className="w-full px-3 py-2 text-sm border border-gray-200 rounded focus:outline-none focus:border-blue-400"
+              className={inputCls}
             />
           </div>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs text-gray-500 mb-1">宽度</label>
+            <label className={labelCls}>宽度</label>
             <input
               type="number"
               value={Math.round(selectedShape.width)}
               onChange={(e) => handleNumberChange('width', Number(e.target.value))}
               onBlur={handleBlur}
               min="1"
-              className="w-full px-3 py-2 text-sm border border-gray-200 rounded focus:outline-none focus:border-blue-400"
+              className={inputCls}
             />
           </div>
           <div>
-            <label className="block text-xs text-gray-500 mb-1">高度</label>
+            <label className={labelCls}>高度</label>
             <input
               type="number"
               value={Math.round(selectedShape.height)}
               onChange={(e) => handleNumberChange('height', Number(e.target.value))}
               onBlur={handleBlur}
               min="1"
-              className="w-full px-3 py-2 text-sm border border-gray-200 rounded focus:outline-none focus:border-blue-400"
+              className={inputCls}
             />
           </div>
         </div>
@@ -110,7 +114,7 @@ export const PropertyPanel = () => {
         {selectedShape.type === 'text' && (
           <>
             <div>
-              <label className="block text-xs text-gray-500 mb-1">文字内容</label>
+              <label className={labelCls}>文字内容</label>
               <textarea
                 value={selectedShape.text}
                 onChange={(e) =>
@@ -118,11 +122,11 @@ export const PropertyPanel = () => {
                 }
                 onBlur={handleBlur}
                 rows={3}
-                className="w-full px-3 py-2 text-sm border border-gray-200 rounded focus:outline-none focus:border-blue-400 resize-none"
+                className={`${inputCls} resize-none`}
               />
             </div>
             <div>
-              <label className="block text-xs text-gray-500 mb-1">字体大小</label>
+              <label className={labelCls}>字体大小</label>
               <input
                 type="number"
                 value={selectedShape.fontSize}
@@ -132,14 +136,14 @@ export const PropertyPanel = () => {
                 onBlur={handleBlur}
                 min="8"
                 max="200"
-                className="w-full px-3 py-2 text-sm border border-gray-200 rounded focus:outline-none focus:border-blue-400"
+                className={inputCls}
               />
             </div>
           </>
         )}
 
         <div>
-          <label className="block text-xs text-gray-500 mb-1">描边颜色</label>
+          <label className={labelCls}>描边颜色</label>
           <div className="flex items-center gap-2">
             <input
               type="color"
@@ -155,14 +159,14 @@ export const PropertyPanel = () => {
               value={selectedShape.strokeColor}
               onChange={(e) => updateShape(selectedShape.id, { strokeColor: e.target.value })}
               onBlur={handleBlur}
-              className="flex-1 px-3 py-2 text-sm border border-gray-200 rounded focus:outline-none focus:border-blue-400"
+              className={inputCls}
             />
           </div>
         </div>
 
         {selectedShape.type !== 'line' && selectedShape.type !== 'pen' && (
           <div>
-            <label className="block text-xs text-gray-500 mb-1">填充颜色</label>
+            <label className={labelCls}>填充颜色</label>
             <div className="flex items-center gap-2">
               <input
                 type="color"
@@ -178,7 +182,7 @@ export const PropertyPanel = () => {
                 value={selectedShape.fillColor}
                 onChange={(e) => updateShape(selectedShape.id, { fillColor: e.target.value })}
                 onBlur={handleBlur}
-                className="flex-1 px-3 py-2 text-sm border border-gray-200 rounded focus:outline-none focus:border-blue-400"
+                className={inputCls}
                 placeholder="transparent"
               />
             </div>
@@ -186,7 +190,7 @@ export const PropertyPanel = () => {
         )}
 
         <div>
-          <label className="block text-xs text-gray-500 mb-1">线条粗细</label>
+          <label className={labelCls}>线条粗细</label>
           <div className="flex items-center gap-2">
             <input
               type="range"
@@ -196,14 +200,14 @@ export const PropertyPanel = () => {
               onChange={(e) => handleNumberChange('strokeWidth', Number(e.target.value))}
               onMouseUp={handleBlur}
               onTouchEnd={handleBlur}
-              className="flex-1 accent-blue-500"
+              className="flex-1 accent-accent"
             />
-            <span className="text-sm text-gray-600 w-8 text-right">{selectedShape.strokeWidth}</span>
+            <span className="text-sm text-text-secondary w-8 text-right">{selectedShape.strokeWidth}</span>
           </div>
         </div>
 
         <div>
-          <label className="block text-xs text-gray-500 mb-1">透明度</label>
+          <label className={labelCls}>透明度</label>
           <div className="flex items-center gap-2">
             <input
               type="range"
@@ -213,19 +217,31 @@ export const PropertyPanel = () => {
               onChange={(e) => handleNumberChange('opacity', Number(e.target.value) / 100)}
               onMouseUp={handleBlur}
               onTouchEnd={handleBlur}
-              className="flex-1 accent-blue-500"
+              className="flex-1 accent-accent"
             />
-            <span className="text-sm text-gray-600 w-10 text-right">{Math.round(selectedShape.opacity * 100)}%</span>
+            <span className="text-sm text-text-secondary w-10 text-right">{Math.round(selectedShape.opacity * 100)}%</span>
           </div>
         </div>
 
-        <div className="pt-2 border-t border-gray-100">
-          <div className="text-xs text-gray-500 mb-2">状态</div>
+        <div className="pt-2 border-t border-border">
+          <div className="text-xs text-text-secondary mb-2">状态</div>
           <div className="flex gap-2 text-sm">
-            <span className={`px-2 py-1 rounded ${selectedShape.locked ? 'bg-orange-100 text-orange-600' : 'bg-gray-100 text-gray-500'}`}>
+            <span
+              className={`px-2 py-1 rounded ${
+                selectedShape.locked
+                  ? 'bg-orange-500/20 text-orange-400'
+                  : 'bg-surface-alt text-text-secondary'
+              }`}
+            >
               {selectedShape.locked ? '已锁定' : '未锁定'}
             </span>
-            <span className={`px-2 py-1 rounded ${selectedShape.hidden ? 'bg-gray-300 text-gray-600' : 'bg-green-100 text-green-600'}`}>
+            <span
+              className={`px-2 py-1 rounded ${
+                selectedShape.hidden
+                  ? 'bg-text-secondary/20 text-text-secondary'
+                  : 'bg-green-500/20 text-green-400'
+              }`}
+            >
               {selectedShape.hidden ? '已隐藏' : '可见'}
             </span>
           </div>

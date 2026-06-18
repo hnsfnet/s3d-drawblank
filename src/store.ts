@@ -50,6 +50,10 @@ interface CanvasState {
   deleteTemplate: (id: string) => void;
   loadTemplates: () => void;
   importCanvasData: (data: CanvasData) => void;
+
+  theme: 'light' | 'dark';
+  toggleTheme: () => void;
+  setTheme: (theme: 'light' | 'dark') => void;
 }
 
 const STORAGE_KEY = 'huiban_canvas_data';
@@ -119,8 +123,21 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
   historyIndex: 0,
   editingTextId: null,
 
-  currentPage: 'canvas',
+  currentPage: 'templates',
   templates: [],
+  theme: 'light',
+  toggleTheme: () => {
+    const cur = get().theme;
+    const next = cur === 'light' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', next);
+    localStorage.setItem('huiban_theme', next);
+    set({ theme: next });
+  },
+  setTheme: (theme) => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('huiban_theme', theme);
+    set({ theme });
+  },
 
   setCurrentTool: (tool) => set({ currentTool: tool, selectedId: tool === 'select' ? get().selectedId : null }),
   setStrokeColor: (color, commitHistory = true) => {

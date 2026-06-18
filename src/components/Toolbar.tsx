@@ -3,16 +3,8 @@ import { useCanvasStore } from '../store';
 import type { ToolType } from '../types';
 import { exportToPNG, exportToSVG, exportToJSON, importFromJSON } from '../utils/exportUtils';
 import { generateTemplateThumbnail } from '../presetTemplates';
-
-const tools: { type: ToolType; icon: string; label: string }[] = [
-  { type: 'select', icon: '↖', label: '选择' },
-  { type: 'pen', icon: '✏️', label: '画笔' },
-  { type: 'eraser', icon: '🧹', label: '橡皮擦' },
-  { type: 'line', icon: '／', label: '直线' },
-  { type: 'rectangle', icon: '▭', label: '矩形' },
-  { type: 'circle', icon: '◯', label: '圆形' },
-  { type: 'text', icon: 'T', label: '文本' },
-];
+import { ShapeRegistry } from '../engine/ShapeRegistry';
+import { RenderingEngine } from '../engine/RenderingEngine';
 
 const presetColors = [
   '#000000', '#ffffff', '#ef4444', '#f97316', '#eab308',
@@ -30,6 +22,7 @@ export const Toolbar = () => {
     selectedId,
     shapes,
     viewport,
+    theme,
     setCurrentTool,
     setStrokeColor,
     setFillColor,
@@ -41,6 +34,7 @@ export const Toolbar = () => {
     saveAsTemplate,
     importCanvasData,
     pushHistory,
+    toggleTheme,
   } = useCanvasStore();
 
   const [exportOpen, setExportOpen] = useState(false);
@@ -50,6 +44,7 @@ export const Toolbar = () => {
   const [templateDesc, setTemplateDesc] = useState('');
   const exportRef = useRef<HTMLDivElement>(null);
 
+  const tools = ShapeRegistry.getTools();
   const canUndo = historyIndex > 0;
   const canRedo = historyIndex < history.length - 1;
 
@@ -89,36 +84,36 @@ export const Toolbar = () => {
     e.target.value = '';
   };
 
+  const btnBase = 'w-10 h-10 rounded-lg flex items-center justify-center text-lg transition-colors';
+  const activeBtn = 'bg-accent text-white shadow-soft';
+  const defaultBtn = 'hover:bg-surface-alt text-text-primary';
+
   return (
-    <div className="h-14 bg-white border-b border-gray-200 flex items-center px-4 gap-2 shadow-sm">
+    <div className="h-14 bg-surface border-b border-border flex items-center px-4 gap-2 shadow-soft text-text-primary">
       <div className="flex items-center gap-1 mr-2">
         <button
           onClick={() => setCurrentPage('templates')}
-          className="text-xl font-bold text-blue-600 hover:text-blue-700 transition-colors"
+          className="text-xl font-bold text-accent hover:text-accent-hover transition-colors"
           title="返回模板库"
         >
           绘板
         </button>
         <button
           onClick={() => setCurrentPage('templates')}
-          className="ml-2 text-xs px-2 py-1 rounded bg-gray-100 hover:bg-gray-200 text-gray-600 transition-colors"
+          className="ml-2 text-xs px-2 py-1 rounded bg-surface-alt hover:bg-border text-text-secondary transition-colors"
         >
           模板库
         </button>
       </div>
 
-      <div className="h-8 w-px bg-gray-200 mx-2" />
+      <div className="h-8 w-px bg-border mx-2" />
 
       <div className="flex items-center gap-1">
-        {tools.map((tool) => (
+        {tools.map((tool: { type: ToolType; icon: string; label: string }) => (
           <button
             key={tool.type}
             onClick={() => setCurrentTool(tool.type)}
-            className={`w-10 h-10 rounded-lg flex items-center justify-center text-lg transition-colors ${
-              currentTool === tool.type
-                ? 'bg-blue-500 text-white shadow-md'
-                : 'hover:bg-gray-100 text-gray-700'
-            }`}
+            className={`${btnBase} ${currentTool === tool.type ? activeBtn : defaultBtn}`}
             title={tool.label}
           >
             {tool.icon}
@@ -126,15 +121,13 @@ export const Toolbar = () => {
         ))}
       </div>
 
-      <div className="h-8 w-px bg-gray-200 mx-2" />
+      <div className="h-8 w-px bg-border mx-2" />
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1">
         <button
           onClick={undo}
           disabled={!canUndo}
-          className={`w-10 h-10 rounded-lg flex items-center justify-center text-lg transition-colors ${
-            canUndo ? 'hover:bg-gray-100 text-gray-700' : 'text-gray-300 cursor-not-allowed'
-          }`}
+          className={`${btnBase} ${canUndo ? defaultBtn : 'text-text-secondary/40 cursor-not-allowed'}`}
           title="撤销 (Ctrl+Z)"
         >
           ↶
@@ -142,9 +135,7 @@ export const Toolbar = () => {
         <button
           onClick={redo}
           disabled={!canRedo}
-          className={`w-10 h-10 rounded-lg flex items-center justify-center text-lg transition-colors ${
-            canRedo ? 'hover:bg-gray-100 text-gray-700' : 'text-gray-300 cursor-not-allowed'
-          }`}
+          className={`${btnBase} ${canRedo ? defaultBtn : 'text-text-secondary/40 cursor-not-allowed'}`}
           title="重做 (Ctrl+Shift+Z)"
         >
           ↷
@@ -152,7 +143,7 @@ export const Toolbar = () => {
         {selectedId && (
           <button
             onClick={() => deleteShape(selectedId)}
-            className="w-10 h-10 rounded-lg flex items-center justify-center text-lg hover:bg-red-50 text-red-500 transition-colors"
+            className={`${btnBase} hover:bg-red-50 text-red-500 transition-colors`}
             title="删除 (Delete)"
           >
             🗑
@@ -160,11 +151,11 @@ export const Toolbar = () => {
         )}
       </div>
 
-      <div className="h-8 w-px bg-gray-200 mx-2" />
+      <div className="h-8 w-px bg-border mx-2" />
 
       <div className="flex items-center gap-3">
         <div className="flex items-center gap-2">
-          <span className="text-sm text-gray-500">描边</span>
+          <span className="text-sm text-text-secondary">描边</span>
           <input
             type="color"
             value={strokeColor}
@@ -174,7 +165,7 @@ export const Toolbar = () => {
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="text-sm text-gray-500">填充</span>
+          <span className="text-sm text-text-secondary">填充</span>
           <div className="relative">
             <input
               type="color"
@@ -190,17 +181,17 @@ export const Toolbar = () => {
           </div>
           <button
             onClick={() => setFillColor(fillColor === 'transparent' ? '#ffffff' : 'transparent')}
-            className="text-xs px-2 py-1 rounded bg-gray-100 hover:bg-gray-200 text-gray-600"
+            className="text-xs px-2 py-1 rounded bg-surface-alt hover:bg-border text-text-secondary"
           >
             {fillColor === 'transparent' ? '无填充' : '透明'}
           </button>
         </div>
       </div>
 
-      <div className="h-8 w-px bg-gray-200 mx-2" />
+      <div className="h-8 w-px bg-border mx-2" />
 
       <div className="flex items-center gap-2">
-        <span className="text-sm text-gray-500">粗细</span>
+        <span className="text-sm text-text-secondary">粗细</span>
         <input
           type="range"
           min="1"
@@ -209,19 +200,19 @@ export const Toolbar = () => {
           onChange={(e) => setStrokeWidth(Number(e.target.value), false)}
           onMouseUp={() => pushHistory()}
           onTouchEnd={() => pushHistory()}
-          className="w-24 accent-blue-500"
+          className="w-24 accent-accent"
         />
-        <span className="text-sm text-gray-600 w-8">{strokeWidth}</span>
+        <span className="text-sm text-text-secondary w-8">{strokeWidth}</span>
       </div>
 
-      <div className="h-8 w-px bg-gray-200 mx-2" />
+      <div className="h-8 w-px bg-border mx-2" />
 
       <div className="flex items-center gap-1">
         {presetColors.map((color) => (
           <button
             key={color}
             onClick={() => setStrokeColor(color)}
-            className="w-6 h-6 rounded-full border-2 border-gray-200 hover:scale-110 transition-transform"
+            className="w-6 h-6 rounded-full border-2 border-border hover:scale-110 transition-transform"
             style={{ backgroundColor: color }}
             title={color}
           />
@@ -231,7 +222,15 @@ export const Toolbar = () => {
       <div className="flex-1" />
 
       <div className="flex items-center gap-2">
-        <label className="px-3 py-2 text-sm rounded-lg hover:bg-gray-100 text-gray-700 cursor-pointer transition-colors flex items-center gap-1">
+        <button
+          onClick={toggleTheme}
+          className={`${btnBase} ${defaultBtn}`}
+          title={theme === 'light' ? '切换到暗色主题' : '切换到亮色主题'}
+        >
+          {theme === 'light' ? '🌙' : '☀️'}
+        </button>
+
+        <label className={`${btnBase} w-auto px-3 text-sm rounded-lg cursor-pointer transition-colors ${defaultBtn} gap-1`}>
           📂 导入
           <input type="file" accept=".json" className="hidden" onChange={handleImportJSON} />
         </label>
@@ -242,7 +241,7 @@ export const Toolbar = () => {
             setTemplateDesc('');
             setTemplateModalOpen(true);
           }}
-          className="px-3 py-2 text-sm rounded-lg hover:bg-gray-100 text-gray-700 transition-colors flex items-center gap-1"
+          className={`${btnBase} w-auto px-3 text-sm rounded-lg transition-colors ${defaultBtn} gap-1`}
         >
           ⭐ 存为模板
         </button>
@@ -250,21 +249,21 @@ export const Toolbar = () => {
         <div className="relative" ref={exportRef}>
           <button
             onClick={() => setExportOpen(!exportOpen)}
-            className="px-4 py-2 text-sm rounded-lg bg-blue-500 hover:bg-blue-600 text-white transition-colors flex items-center gap-1 shadow-sm"
+            className="px-4 py-2 text-sm rounded-lg bg-accent hover:bg-accent-hover text-white transition-colors flex items-center gap-1 shadow-soft"
           >
             📤 导出
             <span className="text-xs">▼</span>
           </button>
 
           {exportOpen && (
-            <div className="absolute right-0 top-full mt-2 w-56 bg-white rounded-lg shadow-xl border border-gray-200 py-2 z-50">
-              <div className="px-4 py-2 border-b border-gray-100">
-                <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer">
+            <div className="absolute right-0 top-full mt-2 w-56 bg-surface rounded-lg shadow-xl border border-border py-2 z-50">
+              <div className="px-4 py-2 border-b border-border">
+                <label className="flex items-center gap-2 text-sm text-text-secondary cursor-pointer">
                   <input
                     type="checkbox"
                     checked={includeBackground}
                     onChange={(e) => setIncludeBackground(e.target.checked)}
-                    className="accent-blue-500"
+                    className="accent-accent"
                   />
                   包含白色背景
                 </label>
@@ -274,7 +273,7 @@ export const Toolbar = () => {
                   exportToPNG(shapes, includeBackground);
                   setExportOpen(false);
                 }}
-                className="w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
+                className="w-full px-4 py-2 text-left text-sm text-text-primary hover:bg-surface-alt flex items-center gap-2"
               >
                 🖼️ 导出为 PNG 图片
               </button>
@@ -283,7 +282,7 @@ export const Toolbar = () => {
                   exportToSVG(shapes, includeBackground);
                   setExportOpen(false);
                 }}
-                className="w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
+                className="w-full px-4 py-2 text-left text-sm text-text-primary hover:bg-surface-alt flex items-center gap-2"
               >
                 ✏️ 导出为 SVG 矢量
               </button>
@@ -292,7 +291,7 @@ export const Toolbar = () => {
                   exportToJSON(shapes, viewport);
                   setExportOpen(false);
                 }}
-                className="w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
+                className="w-full px-4 py-2 text-left text-sm text-text-primary hover:bg-surface-alt flex items-center gap-2"
               >
                 📋 导出为 JSON 文件
               </button>
@@ -303,41 +302,41 @@ export const Toolbar = () => {
 
       {templateModalOpen && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-          <div className="bg-white rounded-xl shadow-2xl w-96 p-6">
-            <h3 className="text-lg font-semibold text-gray-800 mb-4">保存为模板</h3>
+          <div className="bg-surface rounded-xl shadow-2xl w-96 p-6 border border-border">
+            <h3 className="text-lg font-semibold text-text-primary mb-4">保存为模板</h3>
             <div className="space-y-4">
               <div>
-                <label className="block text-sm text-gray-600 mb-1">模板名称 *</label>
+                <label className="block text-sm text-text-secondary mb-1">模板名称 *</label>
                 <input
                   type="text"
                   value={templateName}
                   onChange={(e) => setTemplateName(e.target.value)}
                   placeholder="请输入模板名称"
-                  className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:border-blue-400"
+                  className="w-full px-3 py-2 border border-border rounded-lg focus:outline-none focus:border-accent"
                   autoFocus
                 />
               </div>
               <div>
-                <label className="block text-sm text-gray-600 mb-1">模板描述</label>
+                <label className="block text-sm text-text-secondary mb-1">模板描述</label>
                 <textarea
                   value={templateDesc}
                   onChange={(e) => setTemplateDesc(e.target.value)}
                   placeholder="请输入模板描述（可选）"
                   rows={3}
-                  className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:border-blue-400 resize-none"
+                  className="w-full px-3 py-2 border border-border rounded-lg focus:outline-none focus:border-accent resize-none"
                 />
               </div>
             </div>
             <div className="flex justify-end gap-2 mt-6">
               <button
                 onClick={() => setTemplateModalOpen(false)}
-                className="px-4 py-2 text-sm rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 transition-colors"
+                className="px-4 py-2 text-sm rounded-lg bg-surface-alt hover:bg-border text-text-primary transition-colors"
               >
                 取消
               </button>
               <button
                 onClick={handleSaveTemplate}
-                className="px-4 py-2 text-sm rounded-lg bg-blue-500 hover:bg-blue-600 text-white transition-colors"
+                className="px-4 py-2 text-sm rounded-lg bg-accent hover:bg-accent-hover text-white transition-colors"
               >
                 保存
               </button>

@@ -11,8 +11,11 @@ function App() {
   const loadFromStorage = useCanvasStore((state) => state.loadFromStorage);
   const saveToStorage = useCanvasStore((state) => state.saveToStorage);
   const loadTemplates = useCanvasStore((state) => state.loadTemplates);
+  const setTheme = useCanvasStore((state) => state.setTheme);
 
   useEffect(() => {
+    const savedTheme = (localStorage.getItem('huiban_theme') as 'light' | 'dark' | null) || 'light';
+    setTheme(savedTheme);
     loadFromStorage();
     loadTemplates();
 
@@ -21,18 +24,18 @@ function App() {
     };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [loadFromStorage, saveToStorage, loadTemplates]);
+  }, [loadFromStorage, saveToStorage, loadTemplates, setTheme]);
 
   if (currentPage === 'templates') {
     return (
-      <div className="h-screen bg-gray-50">
+      <div className="h-screen bg-surface-alt">
         <TemplateGallery />
       </div>
     );
   }
 
   return (
-    <div className="h-screen flex flex-col bg-gray-50">
+    <div className="h-screen flex flex-col bg-surface-alt text-text-primary">
       <Toolbar />
       <div className="flex-1 flex overflow-hidden">
         <LayerPanel />

@@ -1,15 +1,10 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useCanvasStore, createNewShape } from '../store';
 import type { Shape, Point } from '../types';
-import {
-  screenToWorld,
-  drawShape,
-  drawSelection,
-  drawGrid,
-  hitTest,
-  hitTestControlPoint,
-  ControlPointType,
-} from '../utils/canvasRenderer';
+import { RenderingEngine } from '../engine/RenderingEngine';
+import { ShapeRegistry } from '../engine/ShapeRegistry';
+import { BaseShape, Bounds } from '../engine/BaseShape';
+import type { ControlPointType } from '../types';
 
 type DragMode =
   | { type: 'none' }
@@ -22,20 +17,22 @@ type DragMode =
       startPoint?: Point;
     }
   | { type: 'moving'; shapeId: string; offsetX: number; offsetY: number }
-  | { type: 'resizing'; shapeId: string; controlPoint: ControlPointType; startBounds: ShapeBounds; startPoint: Point };
-
-interface ShapeBounds {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+  | {
+      type: 'resizing';
+      shapeId: string;
+      controlPoint: ControlPointType;
+      startBounds: Bounds;
+      startPoint: Point;
+    };
 
 export const Canvas = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const engineRef = useRef<RenderingEngine | null>(null);
+
   const [dragMode, setDragMode] = useState<DragMode>({ type: 'none' });
   const [isPanning, setIsPanning] = useState(false);
+
   const textInputRef = useRef<HTMLInputElement>(null);
   const [textInputPos, setTextInputPos] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
 
@@ -53,7 +50,6 @@ export const Canvas = () => {
     setEditingTextId,
     addShape,
     updateShape,
-    moveShape,
     setShapeAbsolutePosition,
     pushHistory,
     saveToStorage,
@@ -62,78 +58,45 @@ export const Canvas = () => {
   const selectedShape = shapes.find((s) => s.id === selectedId) || null;
   const editingTextShape = shapes.find((s) => s.id === editingTextId) || null;
 
-  const resizeCanvas = useCallback(() => {
-    const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container) return;
-
-    const dpr = window.devicePixelRatio || 1;
-    const rect = container.getBoundingClientRect();
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
-    canvas.style.width = `${rect.width}px`;
-    canvas.style.height = `${rect.height}px`;
-
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      ctx.scale(dpr, dpr);
+  useEffect(() => {
+    const engine = new RenderingEngine();
+    engineRef.current = engine;
+    if (canvasRef.current && containerRef.current) {
+      engine.attach(canvasRef.current, containerRef.current);
     }
+    const resizeHandler = () => engine.resize();
+    window.addEventListener('resize', resizeHandler);
+    return () => {
+      window.removeEventListener('resize', resizeHandler);
+      engine.detach();
+      engineRef.current = null;
+    };
   }, []);
 
-  const render = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const rect = canvas.getBoundingClientRect();
-    ctx.clearRect(0, 0, rect.width, rect.height);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, rect.width, rect.height);
-
-    drawGrid(ctx, viewport, rect.width, rect.height);
-
-    shapes.forEach((shape) => {
-      drawShape(ctx, shape, viewport);
-    });
-
-    if (selectedShape && dragMode.type !== 'drawing') {
-      drawSelection(ctx, selectedShape, viewport);
+  useEffect(() => {
+    if (engineRef.current) {
+      engineRef.current.setViewport(viewport);
+      engineRef.current.setSelectedId(selectedId);
+      engineRef.current.render(shapes);
     }
-
-    if (dragMode.type === 'drawing') {
-      drawShape(ctx, dragMode.shape, viewport);
-    }
-  }, [shapes, selectedShape, viewport, dragMode]);
+  }, [shapes, viewport, selectedId, dragMode]);
 
   useEffect(() => {
-    resizeCanvas();
-    window.addEventListener('resize', resizeCanvas);
-    return () => window.removeEventListener('resize', resizeCanvas);
-  }, [resizeCanvas]);
-
-  useEffect(() => {
-    render();
-  }, [render]);
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      saveToStorage();
-    }, 5000);
+    const interval = setInterval(() => saveToStorage(), 5000);
     return () => clearInterval(interval);
   }, [saveToStorage]);
 
+  const getRect = () => containerRef.current!.getBoundingClientRect();
+
   const getWorldPoint = (e: React.MouseEvent): Point => {
-    const rect = canvasRef.current!.getBoundingClientRect();
-    return screenToWorld(e.clientX - rect.left, e.clientY - rect.top, viewport);
+    const rect = getRect();
+    const engine = engineRef.current!;
+    return engine.screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
   };
 
   const handleMouseDown = (e: React.MouseEvent) => {
+    const engine = engineRef.current!;
     const worldPoint = getWorldPoint(e);
-    const rect = canvasRef.current!.getBoundingClientRect();
-    const screenX = e.clientX - rect.left;
-    const screenY = e.clientY - rect.top;
 
     if (e.button === 1 || (e.button === 0 && e.altKey)) {
       setIsPanning(true);
@@ -143,39 +106,32 @@ export const Canvas = () => {
 
     if (currentTool === 'select') {
       if (selectedShape) {
-        const cp = hitTestControlPoint(worldPoint.x, worldPoint.y, selectedShape, viewport);
+        const inst = ShapeRegistry.create(selectedShape);
+        const cp = inst.hitTestControlPoint(worldPoint.x, worldPoint.y, viewport);
         if (cp) {
           setDragMode({
             type: 'resizing',
             shapeId: selectedShape.id,
             controlPoint: cp,
-            startBounds: getShapeBounds(selectedShape),
+            startBounds: inst.getBounds(),
             startPoint: worldPoint,
           });
           return;
         }
       }
 
-      for (let i = shapes.length - 1; i >= 0; i--) {
-        if (hitTest(worldPoint.x, worldPoint.y, shapes[i])) {
-          setSelectedId(shapes[i].id);
-          let anchorX = shapes[i].x;
-          let anchorY = shapes[i].y;
-          if (shapes[i].type === 'line') {
-            anchorX = shapes[i].startPoint.x;
-            anchorY = shapes[i].startPoint.y;
-          } else if (shapes[i].type === 'pen') {
-            anchorX = shapes[i].points[0]?.x ?? shapes[i].x;
-            anchorY = shapes[i].points[0]?.y ?? shapes[i].y;
-          }
-          setDragMode({
-            type: 'moving',
-            shapeId: shapes[i].id,
-            offsetX: worldPoint.x - anchorX,
-            offsetY: worldPoint.y - anchorY,
-          });
-          return;
-        }
+      const hit = engine.getShapeAt(shapes, worldPoint.x, worldPoint.y);
+      if (hit) {
+        setSelectedId(hit.id);
+        const inst = ShapeRegistry.create(hit);
+        const anchor = inst.getAnchor();
+        setDragMode({
+          type: 'moving',
+          shapeId: hit.id,
+          offsetX: worldPoint.x - anchor.x,
+          offsetY: worldPoint.y - anchor.y,
+        });
+        return;
       }
 
       setSelectedId(null);
@@ -193,24 +149,13 @@ export const Canvas = () => {
 
     if (['pen', 'rectangle', 'circle', 'line', 'eraser'].includes(currentTool)) {
       const toolType = currentTool === 'eraser' ? 'pen' : currentTool;
-      const newShape = createNewShape(toolType, worldPoint, {
-        strokeColor: currentTool === 'eraser' ? '#ffffff' : strokeColor,
-        fillColor,
-        strokeWidth: currentTool === 'eraser' ? strokeWidth * 3 : strokeWidth,
-      });
+      const sc = currentTool === 'eraser' ? '#ffffff' : strokeColor;
+      const sw = currentTool === 'eraser' ? strokeWidth * 3 : strokeWidth;
+      const newShape = createNewShape(toolType, worldPoint, { strokeColor: sc, fillColor, strokeWidth: sw });
       if (toolType === 'rectangle' || toolType === 'circle') {
-        setDragMode({
-          type: 'drawing',
-          shape: newShape,
-          startX: worldPoint.x,
-          startY: worldPoint.y,
-        });
+        setDragMode({ type: 'drawing', shape: newShape, startX: worldPoint.x, startY: worldPoint.y });
       } else if (toolType === 'line') {
-        setDragMode({
-          type: 'drawing',
-          shape: newShape,
-          startPoint: worldPoint,
-        });
+        setDragMode({ type: 'drawing', shape: newShape, startPoint: worldPoint });
       } else {
         setDragMode({ type: 'drawing', shape: newShape });
       }
@@ -218,66 +163,72 @@ export const Canvas = () => {
   };
 
   const handleMouseMove = (e: React.MouseEvent) => {
+    const engine = engineRef.current!;
     const worldPoint = getWorldPoint(e);
-    const rect = canvasRef.current!.getBoundingClientRect();
-    const screenX = e.clientX - rect.left;
-    const screenY = e.clientY - rect.top;
+    const rect = getRect();
 
     if (dragMode.type === 'panning') {
-      const movementX = e.movementX;
-      const movementY = e.movementY;
-      setViewport({
-        ...viewport,
-        offsetX: viewport.offsetX + movementX,
-        offsetY: viewport.offsetY + movementY,
-      });
+      engine.pan(e.movementX, e.movementY);
+      setViewport(engine.getViewport());
       return;
     }
 
     if (dragMode.type === 'drawing') {
       const shape = dragMode.shape;
-
       if (shape.type === 'pen') {
-        setDragMode({ type: 'drawing', shape: { ...shape, points: [...shape.points, worldPoint] } });
+        const next = { ...shape, points: [...shape.points, worldPoint] };
+        setDragMode({ type: 'drawing', shape: next });
+        drawTemp(next);
       } else if (shape.type === 'rectangle' || shape.type === 'circle') {
-        const startX = dragMode.startX!;
-        const startY = dragMode.startY!;
-        const newX = Math.min(startX, worldPoint.x);
-        const newY = Math.min(startY, worldPoint.y);
-        const newW = Math.abs(worldPoint.x - startX);
-        const newH = Math.abs(worldPoint.y - startY);
-        setDragMode({
-          type: 'drawing',
-          shape: { ...shape, x: newX, y: newY, width: newW, height: newH },
-          startX,
-          startY,
-        });
+        const sx = dragMode.startX!;
+        const sy = dragMode.startY!;
+        const nx = Math.min(sx, worldPoint.x);
+        const ny = Math.min(sy, worldPoint.y);
+        const nw = Math.abs(worldPoint.x - sx);
+        const nh = Math.abs(worldPoint.y - sy);
+        const next = { ...shape, x: nx, y: ny, width: nw, height: nh };
+        setDragMode({ type: 'drawing', shape: next, startX: sx, startY: sy });
+        drawTemp(next);
       } else if (shape.type === 'line') {
-        const startPoint = dragMode.startPoint!;
-        const newX = Math.min(startPoint.x, worldPoint.x);
-        const newY = Math.min(startPoint.y, worldPoint.y);
-        const newW = Math.abs(worldPoint.x - startPoint.x);
-        const newH = Math.abs(worldPoint.y - startPoint.y);
-        setDragMode({
-          type: 'drawing',
-          shape: { ...shape, endPoint: worldPoint, x: newX, y: newY, width: newW, height: newH } as Shape,
-          startPoint,
-        });
+        const sp = dragMode.startPoint!;
+        const nx = Math.min(sp.x, worldPoint.x);
+        const ny = Math.min(sp.y, worldPoint.y);
+        const nw = Math.abs(worldPoint.x - sp.x);
+        const nh = Math.abs(worldPoint.y - sp.y);
+        const next = { ...shape, endPoint: worldPoint, x: nx, y: ny, width: nw, height: nh } as Shape;
+        setDragMode({ type: 'drawing', shape: next, startPoint: sp });
+        drawTemp(next);
       }
       return;
     }
 
     if (dragMode.type === 'moving') {
-      const newAnchorX = worldPoint.x - dragMode.offsetX;
-      const newAnchorY = worldPoint.y - dragMode.offsetY;
-      setShapeAbsolutePosition(dragMode.shapeId, newAnchorX, newAnchorY);
+      const nax = worldPoint.x - dragMode.offsetX;
+      const nay = worldPoint.y - dragMode.offsetY;
+      setShapeAbsolutePosition(dragMode.shapeId, nax, nay);
       return;
     }
 
     if (dragMode.type === 'resizing') {
-      resizeShape(dragMode, worldPoint);
+      const shape = shapes.find((s) => s.id === dragMode.shapeId);
+      if (!shape) return;
+      const inst = ShapeRegistry.create(shape) as BaseShape;
+      inst.resize(dragMode.controlPoint, worldPoint, dragMode.startBounds);
+      updateShape(shape.id, serializeFields(inst));
       return;
     }
+  };
+
+  const drawTemp = (shape: Shape) => {
+    const engine = engineRef.current!;
+    const combined = [...shapes, shape];
+    engine.setSelectedId(selectedId);
+    engine.render(combined);
+  };
+
+  const serializeFields = (inst: BaseShape): Partial<Shape> => {
+    const s = inst.serialize();
+    return s as Partial<Shape>;
   };
 
   const handleMouseUp = () => {
@@ -288,44 +239,38 @@ export const Canvas = () => {
     }
     setIsPanning(false);
     setDragMode({ type: 'none' });
+    // restore normal rendering (no temp shape)
+    engineRef.current?.setSelectedId(selectedId);
+    engineRef.current?.render(shapes);
   };
 
   const handleWheel = (e: React.WheelEvent) => {
     e.preventDefault();
-    const rect = canvasRef.current!.getBoundingClientRect();
-    const mouseX = e.clientX - rect.left;
-    const mouseY = e.clientY - rect.top;
-
-    const delta = -e.deltaY * 0.001;
-    const newScale = Math.min(Math.max(viewport.scale * (1 + delta), 0.1), 5);
-    const scaleFactor = newScale / viewport.scale;
-
-    setViewport({
-      offsetX: mouseX - (mouseX - viewport.offsetX) * scaleFactor,
-      offsetY: mouseY - (mouseY - viewport.offsetY) * scaleFactor,
-      scale: newScale,
-    });
+    const rect = getRect();
+    const engine = engineRef.current!;
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const factor = 1 + -e.deltaY * 0.001;
+    engine.zoomAt(mx, my, factor);
+    setViewport(engine.getViewport());
   };
 
   const handleDoubleClick = (e: React.MouseEvent) => {
     if (currentTool !== 'select') return;
     const worldPoint = getWorldPoint(e);
-
-    for (let i = shapes.length - 1; i >= 0; i--) {
-      const shape = shapes[i];
-      if (shape.type === 'text' && hitTest(worldPoint.x, worldPoint.y, shape)) {
-        setEditingTextId(shape.id);
-        showTextEditor(shape);
-        return;
-      }
+    const hit = engineRef.current!.getShapeAt(shapes, worldPoint.x, worldPoint.y);
+    if (hit && hit.type === 'text') {
+      setEditingTextId(hit.id);
+      showTextEditor(hit);
     }
   };
 
   const showTextEditor = (shape: Shape) => {
     if (shape.type !== 'text') return;
-    const rect = canvasRef.current!.getBoundingClientRect();
-    const x = shape.x * viewport.scale + viewport.offsetX;
-    const y = shape.y * viewport.scale + viewport.offsetY;
+    const rect = getRect();
+    const sp = engineRef.current!.worldToScreen(shape.x, shape.y);
+    const x = sp.x;
+    const y = sp.y;
     const w = Math.max(shape.width * viewport.scale, 100);
     const h = shape.height * viewport.scale + 8;
     setTextInputPos({ x, y, width: w, height: h });
@@ -339,7 +284,7 @@ export const Canvas = () => {
   };
 
   const hideTextEditor = () => {
-    if (textInputRef.current && editingTextShape) {
+    if (textInputRef.current && editingTextShape && editingTextShape.type === 'text') {
       const newText = textInputRef.current.value || '文本';
       const ctx = document.createElement('canvas').getContext('2d')!;
       ctx.font = `${editingTextShape.fontSize}px sans-serif`;
@@ -355,131 +300,16 @@ export const Canvas = () => {
     setEditingTextId(null);
   };
 
-  const getShapeBounds = (shape: Shape): ShapeBounds => {
-    if (shape.type === 'line') {
-      return {
-        x: Math.min(shape.startPoint.x, shape.endPoint.x),
-        y: Math.min(shape.startPoint.y, shape.endPoint.y),
-        width: Math.abs(shape.endPoint.x - shape.startPoint.x),
-        height: Math.abs(shape.endPoint.y - shape.startPoint.y),
-      };
-    }
-    if (shape.type === 'pen') {
-      const xs = shape.points.map((p) => p.x);
-      const ys = shape.points.map((p) => p.y);
-      return {
-        x: Math.min(...xs),
-        y: Math.min(...ys),
-        width: Math.max(...xs) - Math.min(...xs),
-        height: Math.max(...ys) - Math.min(...ys),
-      };
-    }
-    return { x: shape.x, y: shape.y, width: shape.width, height: shape.height };
-  };
-
-  const resizeShape = (drag: Extract<DragMode, { type: 'resizing' }>, worldPoint: Point) => {
-    const shape = shapes.find((s) => s.id === drag.shapeId);
-    if (!shape) return;
-
-    const dx = worldPoint.x - drag.startPoint.x;
-    const dy = worldPoint.y - drag.startPoint.y;
-    const bounds = drag.startBounds;
-
-    let newX = bounds.x;
-    let newY = bounds.y;
-    let newW = bounds.width;
-    let newH = bounds.height;
-
-    switch (drag.controlPoint) {
-      case 'nw':
-        newX = bounds.x + dx;
-        newY = bounds.y + dy;
-        newW = bounds.width - dx;
-        newH = bounds.height - dy;
-        break;
-      case 'n':
-        newY = bounds.y + dy;
-        newH = bounds.height - dy;
-        break;
-      case 'ne':
-        newY = bounds.y + dy;
-        newW = bounds.width + dx;
-        newH = bounds.height - dy;
-        break;
-      case 'e':
-        newW = bounds.width + dx;
-        break;
-      case 'se':
-        newW = bounds.width + dx;
-        newH = bounds.height + dy;
-        break;
-      case 's':
-        newH = bounds.height + dy;
-        break;
-      case 'sw':
-        newX = bounds.x + dx;
-        newW = bounds.width - dx;
-        newH = bounds.height + dy;
-        break;
-      case 'w':
-        newX = bounds.x + dx;
-        newW = bounds.width - dx;
-        break;
-    }
-
-    if (newW < 5) {
-      newX = bounds.x + bounds.width - 5;
-      newW = 5;
-    }
-    if (newH < 5) {
-      newY = bounds.y + bounds.height - 5;
-      newH = 5;
-    }
-
-    if (shape.type === 'pen') {
-      const scaleX = newW / bounds.width;
-      const scaleY = newH / bounds.height;
-      const newPoints = shape.points.map((p) => ({
-        x: newX + (p.x - bounds.x) * scaleX,
-        y: newY + (p.y - bounds.y) * scaleY,
-      }));
-      updateShape(shape.id, { points: newPoints, x: newX, y: newY, width: newW, height: newH } as Partial<Shape>);
-    } else if (shape.type === 'line') {
-      const scaleX = newW / bounds.width;
-      const scaleY = newH / bounds.height;
-      const newStart = {
-        x: newX + (shape.startPoint.x - bounds.x) * scaleX,
-        y: newY + (shape.startPoint.y - bounds.y) * scaleY,
-      };
-      const newEnd = {
-        x: newX + (shape.endPoint.x - bounds.x) * scaleX,
-        y: newY + (shape.endPoint.y - bounds.y) * scaleY,
-      };
-      updateShape(shape.id, {
-        startPoint: newStart,
-        endPoint: newEnd,
-        x: newX,
-        y: newY,
-        width: newW,
-        height: newH,
-      } as Partial<Shape>);
-    } else {
-      updateShape(shape.id, { x: newX, y: newY, width: newW, height: newH });
-    }
-  };
-
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'z') {
         e.preventDefault();
-        if (e.shiftKey) {
-          useCanvasStore.getState().redo();
-        } else {
-          useCanvasStore.getState().undo();
-        }
+        if (e.shiftKey) useCanvasStore.getState().redo();
+        else useCanvasStore.getState().undo();
       }
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (selectedId && !editingTextId && document.activeElement?.tagName !== 'INPUT') {
+        const act = document.activeElement?.tagName;
+        if (selectedId && !editingTextId && act !== 'INPUT' && act !== 'TEXTAREA') {
           useCanvasStore.getState().deleteShape(selectedId);
         }
       }
@@ -498,7 +328,7 @@ export const Canvas = () => {
   return (
     <div
       ref={containerRef}
-      className={`canvas-container relative flex-1 bg-gray-100 overflow-hidden ${cursorClass}`}
+      className={`canvas-container relative flex-1 overflow-hidden ${cursorClass}`}
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
@@ -511,7 +341,7 @@ export const Canvas = () => {
         <input
           ref={textInputRef}
           type="text"
-          className="absolute border border-blue-500 outline-none bg-white shadow-sm px-1"
+          className="absolute border border-accent outline-none shadow-sm px-1"
           style={{
             left: textInputPos.x,
             top: textInputPos.y,
@@ -519,6 +349,7 @@ export const Canvas = () => {
             height: textInputPos.height,
             fontSize: editingTextShape ? editingTextShape.fontSize * viewport.scale : 16,
             color: editingTextShape?.strokeColor || '#000',
+            backgroundColor: 'var(--surface)',
           }}
           onBlur={hideTextEditor}
           onKeyDown={(e) => {
@@ -530,7 +361,10 @@ export const Canvas = () => {
           }}
         />
       )}
-      <div className="absolute bottom-4 right-4 bg-white rounded-lg shadow-md px-3 py-2 text-sm text-gray-600">
+      <div
+        className="absolute bottom-4 right-4 rounded-lg shadow-soft px-3 py-2 text-sm"
+        style={{ backgroundColor: 'var(--surface)', color: 'var(--text-secondary)' }}
+      >
         缩放: {Math.round(viewport.scale * 100)}%
       </div>
     </div>
