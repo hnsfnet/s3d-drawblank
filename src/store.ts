@@ -30,6 +30,7 @@ interface CanvasState {
   updateShape: (id: string, updates: Partial<Shape>) => void;
   deleteShape: (id: string) => void;
   moveShape: (id: string, dx: number, dy: number) => void;
+  setShapeAbsolutePosition: (id: string, newAnchorX: number, newAnchorY: number) => void;
   moveLayer: (id: string, direction: 'up' | 'down' | 'top' | 'bottom') => void;
   toggleLock: (id: string) => void;
   toggleHidden: (id: string) => void;
@@ -122,38 +123,38 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
   templates: [],
 
   setCurrentTool: (tool) => set({ currentTool: tool, selectedId: tool === 'select' ? get().selectedId : null }),
-  setStrokeColor: (color) => {
+  setStrokeColor: (color, commitHistory = true) => {
     const { selectedId, shapes } = get();
     if (selectedId) {
       set({
         strokeColor: color,
         shapes: shapes.map((s) => (s.id === selectedId ? { ...s, strokeColor: color } : s)),
       });
-      get().pushHistory();
+      if (commitHistory) get().pushHistory();
     } else {
       set({ strokeColor: color });
     }
   },
-  setFillColor: (color) => {
+  setFillColor: (color, commitHistory = true) => {
     const { selectedId, shapes } = get();
     if (selectedId) {
       set({
         fillColor: color,
         shapes: shapes.map((s) => (s.id === selectedId ? { ...s, fillColor: color } : s)),
       });
-      get().pushHistory();
+      if (commitHistory) get().pushHistory();
     } else {
       set({ fillColor: color });
     }
   },
-  setStrokeWidth: (width) => {
+  setStrokeWidth: (width, commitHistory = true) => {
     const { selectedId, shapes } = get();
     if (selectedId) {
       set({
         strokeWidth: width,
         shapes: shapes.map((s) => (s.id === selectedId ? { ...s, strokeWidth: width } : s)),
       });
-      get().pushHistory();
+      if (commitHistory) get().pushHistory();
     } else {
       set({ strokeWidth: width });
     }
@@ -194,31 +195,66 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
       }),
     }));
   },
+  setShapeAbsolutePosition: (id, newAnchorX, newAnchorY) => {
+    set((state) => ({
+      shapes: state.shapes.map((s) => {
+        if (s.id !== id) return s;
+        let oldAnchorX = s.x;
+        let oldAnchorY = s.y;
+        if (s.type === 'line') {
+          oldAnchorX = s.startPoint.x;
+          oldAnchorY = s.startPoint.y;
+        } else if (s.type === 'pen') {
+          oldAnchorX = s.points[0]?.x ?? s.x;
+          oldAnchorY = s.points[0]?.y ?? s.y;
+        }
+        const dx = newAnchorX - oldAnchorX;
+        const dy = newAnchorY - oldAnchorY;
+        const newShape = { ...s, x: s.x + dx, y: s.y + dy } as Shape;
+        if (s.type === 'pen') {
+          newShape.points = s.points.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+        }
+        if (s.type === 'line') {
+          newShape.startPoint = { x: s.startPoint.x + dx, y: s.startPoint.y + dy };
+          newShape.endPoint = { x: s.endPoint.x + dx, y: s.endPoint.y + dy };
+        }
+        return newShape;
+      }),
+    }));
+  },
   moveLayer: (id, direction) => {
-    set((state) => {
-      const index = state.shapes.findIndex((s) => s.id === id);
-      if (index === -1) return state;
-      const newShapes = [...state.shapes];
-      const [shape] = newShapes.splice(index, 1);
-      let newIndex = index;
-      switch (direction) {
-        case 'up':
-          newIndex = Math.min(index + 1, newShapes.length);
-          break;
-        case 'down':
-          newIndex = Math.max(index - 1, 0);
-          break;
-        case 'top':
-          newIndex = newShapes.length;
-          break;
-        case 'bottom':
-          newIndex = 0;
-          break;
-      }
-      newShapes.splice(newIndex, 0, shape);
-      return { shapes: newShapes };
+    const { shapes: currentShapes, history, historyIndex } = get();
+    const index = currentShapes.findIndex((s) => s.id === id);
+    if (index === -1) return;
+    const newShapes = [...currentShapes];
+    const [shape] = newShapes.splice(index, 1);
+    let newIndex = index;
+    switch (direction) {
+      case 'up':
+        newIndex = Math.min(index + 1, newShapes.length);
+        break;
+      case 'down':
+        newIndex = Math.max(index - 1, 0);
+        break;
+      case 'top':
+        newIndex = newShapes.length;
+        break;
+      case 'bottom':
+        newIndex = 0;
+        break;
+    }
+    newShapes.splice(newIndex, 0, shape);
+
+    const newHistory = history.slice(0, historyIndex + 1);
+    newHistory.push(JSON.parse(JSON.stringify(newShapes)));
+    if (newHistory.length > 50) newHistory.shift();
+    const finalHistoryIndex = newHistory.length - 1;
+
+    set({
+      shapes: newShapes,
+      history: newHistory,
+      historyIndex: finalHistoryIndex,
     });
-    get().pushHistory();
   },
   toggleLock: (id) => {
     set((state) => ({
@@ -226,10 +262,19 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
     }));
   },
   toggleHidden: (id) => {
-    set((state) => ({
-      shapes: state.shapes.map((s) => (s.id === id ? { ...s, hidden: !s.hidden } : s)),
-    }));
-    get().pushHistory();
+    const { shapes: currentShapes, history, historyIndex } = get();
+    const newShapes = currentShapes.map((s) => (s.id === id ? { ...s, hidden: !s.hidden } : s));
+
+    const newHistory = history.slice(0, historyIndex + 1);
+    newHistory.push(JSON.parse(JSON.stringify(newShapes)));
+    if (newHistory.length > 50) newHistory.shift();
+    const finalHistoryIndex = newHistory.length - 1;
+
+    set({
+      shapes: newShapes,
+      history: newHistory,
+      historyIndex: finalHistoryIndex,
+    });
   },
   renameShape: (id, name) => {
     set((state) => ({

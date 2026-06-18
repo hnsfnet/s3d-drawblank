@@ -40,6 +40,7 @@ export const Toolbar = () => {
     setCurrentPage,
     saveAsTemplate,
     importCanvasData,
+    pushHistory,
   } = useCanvasStore();
 
   const [exportOpen, setExportOpen] = useState(false);
@@ -205,7 +206,9 @@ export const Toolbar = () => {
           min="1"
           max="50"
           value={strokeWidth}
-          onChange={(e) => setStrokeWidth(Number(e.target.value))}
+          onChange={(e) => setStrokeWidth(Number(e.target.value), false)}
+          onMouseUp={() => pushHistory()}
+          onTouchEnd={() => pushHistory()}
           className="w-24 accent-blue-500"
         />
         <span className="text-sm text-gray-600 w-8">{strokeWidth}</span>

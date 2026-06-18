@@ -14,8 +14,14 @@ import {
 type DragMode =
   | { type: 'none' }
   | { type: 'panning' }
-  | { type: 'drawing'; shape: Shape }
-  | { type: 'moving'; shapeId: string; startPoint: Point }
+  | {
+      type: 'drawing';
+      shape: Shape;
+      startX?: number;
+      startY?: number;
+      startPoint?: Point;
+    }
+  | { type: 'moving'; shapeId: string; offsetX: number; offsetY: number }
   | { type: 'resizing'; shapeId: string; controlPoint: ControlPointType; startBounds: ShapeBounds; startPoint: Point };
 
 interface ShapeBounds {
@@ -48,6 +54,7 @@ export const Canvas = () => {
     addShape,
     updateShape,
     moveShape,
+    setShapeAbsolutePosition,
     pushHistory,
     saveToStorage,
   } = useCanvasStore();
@@ -152,10 +159,20 @@ export const Canvas = () => {
       for (let i = shapes.length - 1; i >= 0; i--) {
         if (hitTest(worldPoint.x, worldPoint.y, shapes[i])) {
           setSelectedId(shapes[i].id);
+          let anchorX = shapes[i].x;
+          let anchorY = shapes[i].y;
+          if (shapes[i].type === 'line') {
+            anchorX = shapes[i].startPoint.x;
+            anchorY = shapes[i].startPoint.y;
+          } else if (shapes[i].type === 'pen') {
+            anchorX = shapes[i].points[0]?.x ?? shapes[i].x;
+            anchorY = shapes[i].points[0]?.y ?? shapes[i].y;
+          }
           setDragMode({
             type: 'moving',
             shapeId: shapes[i].id,
-            startPoint: worldPoint,
+            offsetX: worldPoint.x - anchorX,
+            offsetY: worldPoint.y - anchorY,
           });
           return;
         }
@@ -181,7 +198,22 @@ export const Canvas = () => {
         fillColor,
         strokeWidth: currentTool === 'eraser' ? strokeWidth * 3 : strokeWidth,
       });
-      setDragMode({ type: 'drawing', shape: newShape });
+      if (toolType === 'rectangle' || toolType === 'circle') {
+        setDragMode({
+          type: 'drawing',
+          shape: newShape,
+          startX: worldPoint.x,
+          startY: worldPoint.y,
+        });
+      } else if (toolType === 'line') {
+        setDragMode({
+          type: 'drawing',
+          shape: newShape,
+          startPoint: worldPoint,
+        });
+      } else {
+        setDragMode({ type: 'drawing', shape: newShape });
+      }
     }
   };
 
@@ -206,43 +238,39 @@ export const Canvas = () => {
       const shape = dragMode.shape;
 
       if (shape.type === 'pen') {
-        updateShape(shape.id, { points: [...shape.points, worldPoint] } as Partial<Shape>);
         setDragMode({ type: 'drawing', shape: { ...shape, points: [...shape.points, worldPoint] } });
       } else if (shape.type === 'rectangle' || shape.type === 'circle') {
-        const startX = shape.x;
-        const startY = shape.y;
+        const startX = dragMode.startX!;
+        const startY = dragMode.startY!;
         const newX = Math.min(startX, worldPoint.x);
         const newY = Math.min(startY, worldPoint.y);
         const newW = Math.abs(worldPoint.x - startX);
         const newH = Math.abs(worldPoint.y - startY);
-        updateShape(shape.id, { x: newX, y: newY, width: newW, height: newH });
-        setDragMode({ type: 'drawing', shape: { ...shape, x: newX, y: newY, width: newW, height: newH } });
+        setDragMode({
+          type: 'drawing',
+          shape: { ...shape, x: newX, y: newY, width: newW, height: newH },
+          startX,
+          startY,
+        });
       } else if (shape.type === 'line') {
-        const startPoint = (shape as any).startPoint;
+        const startPoint = dragMode.startPoint!;
         const newX = Math.min(startPoint.x, worldPoint.x);
         const newY = Math.min(startPoint.y, worldPoint.y);
         const newW = Math.abs(worldPoint.x - startPoint.x);
         const newH = Math.abs(worldPoint.y - startPoint.y);
-        updateShape(shape.id, {
-          endPoint: worldPoint,
-          x: newX,
-          y: newY,
-          width: newW,
-          height: newH,
-        } as Partial<Shape>);
         setDragMode({
           type: 'drawing',
           shape: { ...shape, endPoint: worldPoint, x: newX, y: newY, width: newW, height: newH } as Shape,
+          startPoint,
         });
       }
       return;
     }
 
     if (dragMode.type === 'moving') {
-      const dx = worldPoint.x - dragMode.startPoint.x;
-      const dy = worldPoint.y - dragMode.startPoint.y;
-      moveShape(dragMode.shapeId, dx, dy);
-      setDragMode({ ...dragMode, startPoint: worldPoint });
+      const newAnchorX = worldPoint.x - dragMode.offsetX;
+      const newAnchorY = worldPoint.y - dragMode.offsetY;
+      setShapeAbsolutePosition(dragMode.shapeId, newAnchorX, newAnchorY);
       return;
     }
 
