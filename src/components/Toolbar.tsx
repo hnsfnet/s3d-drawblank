@@ -1,5 +1,8 @@
+import { useRef, useState, useEffect } from 'react';
 import { useCanvasStore } from '../store';
 import type { ToolType } from '../types';
+import { exportToPNG, exportToSVG, exportToJSON, importFromJSON } from '../utils/exportUtils';
+import { generateTemplateThumbnail } from '../presetTemplates';
 
 const tools: { type: ToolType; icon: string; label: string }[] = [
   { type: 'select', icon: '↖', label: '选择' },
@@ -25,6 +28,8 @@ export const Toolbar = () => {
     historyIndex,
     history,
     selectedId,
+    shapes,
+    viewport,
     setCurrentTool,
     setStrokeColor,
     setFillColor,
@@ -32,15 +37,73 @@ export const Toolbar = () => {
     undo,
     redo,
     deleteShape,
+    setCurrentPage,
+    saveAsTemplate,
+    importCanvasData,
   } = useCanvasStore();
+
+  const [exportOpen, setExportOpen] = useState(false);
+  const [includeBackground, setIncludeBackground] = useState(true);
+  const [templateModalOpen, setTemplateModalOpen] = useState(false);
+  const [templateName, setTemplateName] = useState('');
+  const [templateDesc, setTemplateDesc] = useState('');
+  const exportRef = useRef<HTMLDivElement>(null);
 
   const canUndo = historyIndex > 0;
   const canRedo = historyIndex < history.length - 1;
 
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (exportRef.current && !exportRef.current.contains(e.target as Node)) {
+        setExportOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleSaveTemplate = () => {
+    if (!templateName.trim()) {
+      alert('请输入模板名称');
+      return;
+    }
+    const thumbnail = generateTemplateThumbnail(shapes);
+    saveAsTemplate(templateName.trim(), templateDesc.trim(), thumbnail);
+    setTemplateModalOpen(false);
+    setTemplateName('');
+    setTemplateDesc('');
+    alert('模板保存成功！');
+  };
+
+  const handleImportJSON = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const data = await importFromJSON(file);
+      importCanvasData(data);
+      alert('导入成功！');
+    } catch (err) {
+      alert('导入失败：' + (err as Error).message);
+    }
+    e.target.value = '';
+  };
+
   return (
     <div className="h-14 bg-white border-b border-gray-200 flex items-center px-4 gap-2 shadow-sm">
-      <div className="flex items-center gap-1 mr-4">
-        <span className="text-xl font-bold text-blue-600">绘板</span>
+      <div className="flex items-center gap-1 mr-2">
+        <button
+          onClick={() => setCurrentPage('templates')}
+          className="text-xl font-bold text-blue-600 hover:text-blue-700 transition-colors"
+          title="返回模板库"
+        >
+          绘板
+        </button>
+        <button
+          onClick={() => setCurrentPage('templates')}
+          className="ml-2 text-xs px-2 py-1 rounded bg-gray-100 hover:bg-gray-200 text-gray-600 transition-colors"
+        >
+          模板库
+        </button>
       </div>
 
       <div className="h-8 w-px bg-gray-200 mx-2" />
@@ -161,6 +224,124 @@ export const Toolbar = () => {
           />
         ))}
       </div>
+
+      <div className="flex-1" />
+
+      <div className="flex items-center gap-2">
+        <label className="px-3 py-2 text-sm rounded-lg hover:bg-gray-100 text-gray-700 cursor-pointer transition-colors flex items-center gap-1">
+          📂 导入
+          <input type="file" accept=".json" className="hidden" onChange={handleImportJSON} />
+        </label>
+
+        <button
+          onClick={() => {
+            setTemplateName('');
+            setTemplateDesc('');
+            setTemplateModalOpen(true);
+          }}
+          className="px-3 py-2 text-sm rounded-lg hover:bg-gray-100 text-gray-700 transition-colors flex items-center gap-1"
+        >
+          ⭐ 存为模板
+        </button>
+
+        <div className="relative" ref={exportRef}>
+          <button
+            onClick={() => setExportOpen(!exportOpen)}
+            className="px-4 py-2 text-sm rounded-lg bg-blue-500 hover:bg-blue-600 text-white transition-colors flex items-center gap-1 shadow-sm"
+          >
+            📤 导出
+            <span className="text-xs">▼</span>
+          </button>
+
+          {exportOpen && (
+            <div className="absolute right-0 top-full mt-2 w-56 bg-white rounded-lg shadow-xl border border-gray-200 py-2 z-50">
+              <div className="px-4 py-2 border-b border-gray-100">
+                <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeBackground}
+                    onChange={(e) => setIncludeBackground(e.target.checked)}
+                    className="accent-blue-500"
+                  />
+                  包含白色背景
+                </label>
+              </div>
+              <button
+                onClick={() => {
+                  exportToPNG(shapes, includeBackground);
+                  setExportOpen(false);
+                }}
+                className="w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
+              >
+                🖼️ 导出为 PNG 图片
+              </button>
+              <button
+                onClick={() => {
+                  exportToSVG(shapes, includeBackground);
+                  setExportOpen(false);
+                }}
+                className="w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
+              >
+                ✏️ 导出为 SVG 矢量
+              </button>
+              <button
+                onClick={() => {
+                  exportToJSON(shapes, viewport);
+                  setExportOpen(false);
+                }}
+                className="w-full px-4 py-2 text-left text-sm text-gray-700 hover:bg-gray-50 flex items-center gap-2"
+              >
+                📋 导出为 JSON 文件
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {templateModalOpen && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
+          <div className="bg-white rounded-xl shadow-2xl w-96 p-6">
+            <h3 className="text-lg font-semibold text-gray-800 mb-4">保存为模板</h3>
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm text-gray-600 mb-1">模板名称 *</label>
+                <input
+                  type="text"
+                  value={templateName}
+                  onChange={(e) => setTemplateName(e.target.value)}
+                  placeholder="请输入模板名称"
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:border-blue-400"
+                  autoFocus
+                />
+              </div>
+              <div>
+                <label className="block text-sm text-gray-600 mb-1">模板描述</label>
+                <textarea
+                  value={templateDesc}
+                  onChange={(e) => setTemplateDesc(e.target.value)}
+                  placeholder="请输入模板描述（可选）"
+                  rows={3}
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg focus:outline-none focus:border-blue-400 resize-none"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 mt-6">
+              <button
+                onClick={() => setTemplateModalOpen(false)}
+                className="px-4 py-2 text-sm rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 transition-colors"
+              >
+                取消
+              </button>
+              <button
+                onClick={handleSaveTemplate}
+                className="px-4 py-2 text-sm rounded-lg bg-blue-500 hover:bg-blue-600 text-white transition-colors"
+              >
+                保存
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

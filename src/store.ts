@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { v4 as uuidv4 } from 'uuid';
-import type { Shape, ToolType, Viewport, Point } from './types';
+import type { Shape, ToolType, Viewport, Point, Template, PageType, CanvasData } from './types';
+import { getPresetTemplates } from './presetTemplates';
 
 interface CanvasState {
   shapes: Shape[];
@@ -13,6 +14,9 @@ interface CanvasState {
   history: Shape[][];
   historyIndex: number;
   editingTextId: string | null;
+
+  currentPage: PageType;
+  templates: Template[];
 
   setCurrentTool: (tool: ToolType) => void;
   setStrokeColor: (color: string) => void;
@@ -37,9 +41,18 @@ interface CanvasState {
 
   loadFromStorage: () => void;
   saveToStorage: () => void;
+
+  setCurrentPage: (page: PageType) => void;
+  resetCanvas: () => void;
+  loadTemplate: (template: Template) => void;
+  saveAsTemplate: (name: string, description: string, thumbnail: string) => void;
+  deleteTemplate: (id: string) => void;
+  loadTemplates: () => void;
+  importCanvasData: (data: CanvasData) => void;
 }
 
 const STORAGE_KEY = 'huiban_canvas_data';
+const TEMPLATES_STORAGE_KEY = 'huiban_custom_templates';
 
 const defaultViewport: Viewport = {
   offsetX: 0,
@@ -47,7 +60,7 @@ const defaultViewport: Viewport = {
   scale: 1,
 };
 
-const createNewShape = (type: Shape['type'], startPoint: Point, options: Partial<Shape> = {}): Shape => {
+export const createNewShape = (type: Shape['type'], startPoint: Point, options: Partial<Shape> = {}): Shape => {
   const base = {
     id: uuidv4(),
     x: startPoint.x,
@@ -104,6 +117,9 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
   history: [[]],
   historyIndex: 0,
   editingTextId: null,
+
+  currentPage: 'canvas',
+  templates: [],
 
   setCurrentTool: (tool) => set({ currentTool: tool, selectedId: tool === 'select' ? get().selectedId : null }),
   setStrokeColor: (color) => {
@@ -267,6 +283,84 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
       console.error('Failed to save to storage:', e);
     }
   },
-}));
 
-export { createNewShape };
+  setCurrentPage: (page) => set({ currentPage: page }),
+  resetCanvas: () => {
+    set({
+      shapes: [],
+      selectedId: null,
+      editingTextId: null,
+      viewport: defaultViewport,
+      history: [[]],
+      historyIndex: 0,
+    });
+  },
+  loadTemplate: (template) => {
+    const shapesCopy = JSON.parse(JSON.stringify(template.shapes));
+    set({
+      shapes: shapesCopy,
+      viewport: template.viewport,
+      selectedId: null,
+      editingTextId: null,
+      history: [shapesCopy],
+      historyIndex: 0,
+      currentPage: 'canvas',
+    });
+  },
+  saveAsTemplate: (name, description, thumbnail) => {
+    const { shapes, viewport, templates } = get();
+    const newTemplate: Template = {
+      id: uuidv4(),
+      name,
+      description,
+      thumbnail,
+      shapes: JSON.parse(JSON.stringify(shapes)),
+      viewport: { ...viewport },
+      isPreset: false,
+      createdAt: Date.now(),
+    };
+    const newTemplates = [...templates, newTemplate];
+    set({ templates: newTemplates });
+    try {
+      const customTemplates = newTemplates.filter((t) => !t.isPreset);
+      localStorage.setItem(TEMPLATES_STORAGE_KEY, JSON.stringify(customTemplates));
+    } catch (e) {
+      console.error('Failed to save template:', e);
+    }
+  },
+  deleteTemplate: (id) => {
+    const { templates } = get();
+    const newTemplates = templates.filter((t) => t.id !== id);
+    set({ templates: newTemplates });
+    try {
+      const customTemplates = newTemplates.filter((t) => !t.isPreset);
+      localStorage.setItem(TEMPLATES_STORAGE_KEY, JSON.stringify(customTemplates));
+    } catch (e) {
+      console.error('Failed to delete template:', e);
+    }
+  },
+  loadTemplates: () => {
+    const presetTemplates = getPresetTemplates();
+    let customTemplates: Template[] = [];
+    try {
+      const data = localStorage.getItem(TEMPLATES_STORAGE_KEY);
+      if (data) {
+        customTemplates = JSON.parse(data);
+      }
+    } catch (e) {
+      console.error('Failed to load custom templates:', e);
+    }
+    set({ templates: [...presetTemplates, ...customTemplates] });
+  },
+  importCanvasData: (data) => {
+    set({
+      shapes: JSON.parse(JSON.stringify(data.shapes)),
+      viewport: data.viewport || defaultViewport,
+      selectedId: null,
+      editingTextId: null,
+      history: [JSON.parse(JSON.stringify(data.shapes))],
+      historyIndex: 0,
+    });
+    get().pushHistory();
+  },
+}));

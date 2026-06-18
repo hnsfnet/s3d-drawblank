@@ -63,3 +63,21 @@ export interface ControlPoint {
   x: number;
   y: number;
 }
+
+export type PageType = 'templates' | 'canvas';
+
+export interface Template {
+  id: string;
+  name: string;
+  description: string;
+  thumbnail: string;
+  shapes: Shape[];
+  viewport: Viewport;
+  isPreset: boolean;
+  createdAt: number;
+}
+
+export interface CanvasData {
+  shapes: Shape[];
+  viewport: Viewport;
+}
