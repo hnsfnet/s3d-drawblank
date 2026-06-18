@@ -179,13 +179,13 @@ export class RenderingEngine {
     return inst.hitTestControlPoint(worldX, worldY, this._viewport);
   }
 
-  renderThumbnail(shapes: ShapeData[], targetW = 320, targetH = 200): string {
+  static renderThumbnail(shapes: ShapeData[], targetW = 320, targetH = 200, bg = '#ffffff'): string {
     const c = document.createElement('canvas');
     c.width = targetW;
     c.height = targetH;
     const ctx = c.getContext('2d');
     if (!ctx) return '';
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = bg;
     ctx.fillRect(0, 0, targetW, targetH);
 
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
